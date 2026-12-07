@@ -1,0 +1,58 @@
+
+name: Build Telegram 13.4.1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Download Telegram source
+        run: |
+          git clone --depth 30 https://github.com/TelegramMessenger/Telegram-Android.git source
+          cd source
+          git checkout f816ca5
+          git submodule update --init --recursive --depth 1
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: |
+          sdkmanager "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Disable obfuscation
+        working-directory: source
+        run: |
+          FILE=TMessagesProj_AppStandalone/build.gradle
+          sed -i 's/minifyEnabled true/minifyEnabled false/g' "$FILE"
+          sed -i 's/shrinkResources true/shrinkResources false/g' "$FILE"
+          sed -i 's/"armeabi-v7a", "arm64-v8a", "x86", "x86_64"/"arm64-v8a"/g' "$FILE"
+
+      - name: Build APK
+        working-directory: source
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone --no-daemon --max-workers=2 --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-13.4.1-Unobfuscated
+          path: source/TMessagesProj_AppStandalone/build/outputs/apk/**/*.apk
+          if-no-files-found: error
